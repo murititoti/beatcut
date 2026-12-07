@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <!-- Only the app's own files run. Songs and covers are read locally and never uploaded. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <!-- Only the app's own files run. Songs, clips and covers are read locally and never uploaded.
+       The only outside connection allowed is downloading the speech model, for auto-subtitles. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Turn any song into vertical, beat-synced clips for TikTok, Reels and Shorts. Runs entirely in your browser.">
+  <meta name="description" content="Turn a song and your own videos into vertical, beat-synced clips with subtitles for TikTok, Reels and Shorts. Runs entirely in your browser.">
   <meta name="theme-color" content="#0c0d12">
   <title>Beatcut · song to vertical clips</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -35,7 +36,8 @@
         <button type="button" id="demoBtn" class="link">or try the demo track</button>
         <ul class="intro">
           <li><strong>Finds the hook.</strong> The loudest, busiest bars, ideally right on the drop.</li>
-          <li><strong>Cuts on the beat.</strong> Tempo and every beat detected, captions included.</li>
+          <li><strong>Cuts on the beat.</strong> Your own videos and photos, cut together on the rhythm.</li>
+          <li><strong>Subtitles itself.</strong> The song&rsquo;s lyrics or what&rsquo;s said in your clips, recognized on your device.</li>
           <li><strong>Exports real video.</strong> 1080×1920 MP4 with sound, ready for TikTok, Reels and Shorts.</li>
         </ul>
       </div>
@@ -59,36 +61,112 @@
 
       <div class="step" id="detailsStep" hidden>
         <h2><span>3</span>Look</h2>
-        <div class="styles" role="radiogroup" aria-label="Visual style" id="styles"></div>
+        <div class="seg" role="radiogroup" aria-label="What the video shows" id="visualPick">
+          <button type="button" role="radio" aria-checked="true" data-visual="cover">Cover art</button>
+          <button type="button" role="radio" aria-checked="false" data-visual="clips">Your clips</button>
+        </div>
+
+        <div id="coverPanel">
+          <div class="styles" role="radiogroup" aria-label="Visual style" id="styles"></div>
+          <div class="cover-row">
+            <label class="btn ghost file">Cover art<input type="file" id="coverInput" accept="image/*"></label>
+            <div id="swatches" class="swatches" aria-label="Colors taken from the cover"></div>
+          </div>
+        </div>
+
+        <div id="clipsPanel" hidden>
+          <label id="clipDrop" class="drop small">
+            <input type="file" id="clipInput" accept="video/*,image/*" multiple>
+            <strong>Add videos or photos</strong>
+            <small>MP4, MOV, WebM, JPG or PNG · up to 12, cut together on the beat</small>
+          </label>
+          <ol id="clipList" class="clip-list" aria-label="Your clips, in order"></ol>
+          <p id="clipStatus" class="hint" role="status" aria-live="polite"></p>
+          <div class="row">
+            <label>Cuts
+              <select id="cut">
+                <option value="beat">Every beat</option>
+                <option value="bar" selected>Every bar</option>
+                <option value="bar2">Every 2 bars</option>
+                <option value="sequence">One after another</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="fill"> Fill the frame <small>(crop landscape clips)</small></label>
+          </div>
+          <div class="row">
+            <label>Song volume <input type="range" id="musicVol" min="0" max="100" value="100"></label>
+            <label>Sound from the clips <input type="range" id="clipVol" min="0" max="100" value="0"></label>
+          </div>
+        </div>
+
         <div class="row">
           <label>Title <input id="title" maxlength="40" autocomplete="off"></label>
           <label>Artist <input id="artist" maxlength="40" autocomplete="off"></label>
         </div>
-        <label>Captions <small>one line per phrase, revealed word by word on the beat</small>
-          <textarea id="captions" rows="4" maxlength="480" placeholder="lyrics, a hook line, a call to action…"></textarea>
-        </label>
-        <div class="cover-row">
-          <label class="btn ghost file">Cover art<input type="file" id="coverInput" accept="image/*"></label>
-          <div id="swatches" class="swatches" aria-label="Colors taken from the cover"></div>
+      </div>
+
+      <div class="step" id="subsStep" hidden>
+        <h2><span>4</span>Subtitles</h2>
+        <div class="seg" role="radiogroup" aria-label="What to subtitle" id="subsPick">
+          <button type="button" role="radio" aria-checked="false" data-subs="none">Off</button>
+          <button type="button" role="radio" aria-checked="true" data-subs="song">The song</button>
+          <button type="button" role="radio" aria-checked="false" data-subs="voice">Voices in the clips</button>
         </div>
+        <p id="subsHint" class="hint"></p>
+
+        <div id="songSubs">
+          <label>Lyrics <small>one line per phrase; typed lines are revealed word by word on the beat</small>
+            <textarea id="captions" rows="4" maxlength="2000" placeholder="lyrics, a hook line, a call to action…"></textarea>
+          </label>
+          <button type="button" id="transcribeSong" class="btn ghost small">Write the lyrics for me</button>
+        </div>
+
+        <div id="voiceSubs" hidden>
+          <label>What's said <small>one line per subtitle, timed to the speech</small>
+            <textarea id="voiceText" rows="4" maxlength="2000" placeholder="Press the button below to fill this in from your clips."></textarea>
+          </label>
+          <button type="button" id="transcribeVoice" class="btn ghost small">Subtitle the voices</button>
+        </div>
+
+        <div id="sttOptions" class="row">
+          <label>Language
+            <select id="lang">
+              <option value="">Detect</option>
+              <option value="ro">Română</option>
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+              <option value="it">Italiano</option>
+            </select>
+          </label>
+          <label>Recognition
+            <select id="model">
+              <option value="onnx-community/whisper-base">Accurate (73 MB, once)</option>
+              <option value="onnx-community/whisper-tiny">Fast (39 MB, once)</option>
+            </select>
+          </label>
+        </div>
+        <p id="sttStatus" class="hint" role="status" aria-live="polite"></p>
       </div>
 
       <div class="step" id="exportStep" hidden>
-        <h2><span>4</span>Export</h2>
+        <h2><span>5</span>Export</h2>
         <div class="actions">
           <button type="button" id="exportBtn" class="btn primary">Export this clip</button>
           <button type="button" id="exportAllBtn" class="btn ghost">Export all 3 styles</button>
         </div>
         <div id="progress" class="progress" hidden><span></span></div>
         <p id="status" class="hint" role="status" aria-live="polite"></p>
-      </div>
-    </section>
+      </div>    </section>
 
     <section class="stage">
       <div class="phone">
         <canvas id="preview" width="1080" height="1920" aria-label="Clip preview"></canvas>
         <div id="empty" class="empty">
           <p>Add a song to see your clip here.</p>
+        </div>
+        <div id="videoPool" class="video-pool" aria-hidden="true">
         </div>
       </div>
       <button type="button" id="playBtn" class="play" aria-label="Play preview" hidden>
@@ -105,6 +183,7 @@
 
   <script src="js/audio.js"></script>
   <script src="js/captions.js"></script>
+  <script src="js/montage.js"></script>
   <script src="js/color.js"></script>
   <script src="js/render.js"></script>
   <script src="js/demo.js"></script>

@@ -39,11 +39,17 @@
     return { index: idx, pulse: Math.exp(-since * 7), since };
   }
 
+  /** Intrinsic size of anything drawable: canvas, image, bitmap or video. */
+  function sizeOf(img) {
+    return { w: img.videoWidth || img.naturalWidth || img.width, h: img.videoHeight || img.naturalHeight || img.height };
+  }
+
   /** Draw an image scaled to cover a box (like CSS object-fit: cover). */
   function drawCover(ctx, img, x, y, w, h, zoom = 1) {
-    const s = Math.max(w / img.width, h / img.height) * zoom;
-    const dw = img.width * s;
-    const dh = img.height * s;
+    const { w: iw, h: ih } = sizeOf(img);
+    const s = Math.max(w / iw, h / ih) * zoom;
+    const dw = iw * s;
+    const dh = ih * s;
     ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   }
 
@@ -410,9 +416,115 @@
     drawProgress(ctx, t, s.duration, s.palette.accent, H - 150);
   }
 
+  /* ---------- the user's own clips ---------- */
+
+  // Small reusable canvases: the blurred backdrop behind landscape clips is rebuilt every frame,
+  // so it is made from a tiny copy (cheap on phones) scaled up in two smooth steps.
+  let tinyA = null;
+  let tinyB = null;
+  function backdrop(ctx, img) {
+    // Down in two steps (so every pixel is averaged in, no aliasing), then up in two steps (smooth, not blocky).
+    tinyA ||= canvas(135, 240);
+    tinyB ||= canvas(9, 16);
+    const a = tinyA.getContext('2d');
+    const b = tinyB.getContext('2d');
+    for (const c of [a, b, ctx]) { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; }
+    drawCover(a, img, 0, 0, 135, 240);
+    b.drawImage(tinyA, 0, 0, 9, 16);
+    a.drawImage(tinyB, 0, 0, 135, 240);
+    ctx.drawImage(tinyA, 0, 0, W, H);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  /** The picture layer: the current clip, zooming on the beat. Drawn into `hold` so a frame is ready during seeks. */
+  function drawFootage(ctx, s, frame, t, pulse) {
+    const img = frame.img;
+    const { w: iw, h: ih } = sizeOf(img);
+    // Photos drift slowly (Ken Burns); everything kicks a little on the beat.
+    const drift = frame.still ? 1 + 0.07 * clamp((t - frame.segStart) / 5) : 1;
+    const zoom = (1 + 0.035 * pulse) * drift;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (s.fill || ih / iw >= 1.2) {
+      drawCover(ctx, img, 0, 0, W, H, zoom);
+    } else {
+      // Landscape: show the whole frame over a blurred copy of itself instead of cropping it away.
+      backdrop(ctx, img);
+      const fw = W * zoom;
+      const fh = (W * ih / iw) * zoom;
+      ctx.drawImage(img, (W - fw) / 2, (H - fh) / 2 - 60, fw, fh);
+    }
+  }
+
+  function drawClips(ctx, s, t) {
+    const { pulse } = beatState(s.beats, t);
+    const frame = s.frameAt ? s.frameAt(t) : null;
+    if (frame && frame.img && s.hold) {
+      drawFootage(s.hold.getContext('2d'), s, frame, t, pulse);
+      s.hold.ready = true;
+    }
+    if (s.hold && s.hold.ready) {
+      ctx.drawImage(s.hold, 0, 0);
+    } else {
+      ctx.fillStyle = '#14161d';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.font = `600 52px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(frame ? 'Loading your clips…' : 'Add videos or photos', W / 2, H / 2);
+    }
+
+    // A short flash marks each cut, so it reads as intentional and on the beat.
+    if (frame && frame.segIndex > 0) {
+      const since = t - frame.segStart;
+      if (since >= 0 && since < 0.14) {
+        ctx.fillStyle = '#fff';
+        ctx.globalAlpha = 0.2 * (1 - since / 0.14);
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Readability gradients behind the title and the subtitles.
+    const top = ctx.createLinearGradient(0, 0, 0, 360);
+    top.addColorStop(0, 'rgba(0,0,0,0.5)');
+    top.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = top;
+    ctx.fillRect(0, 0, W, 360);
+    const bottom = ctx.createLinearGradient(0, H - 760, 0, H);
+    bottom.addColorStop(0, 'rgba(0,0,0,0)');
+    bottom.addColorStop(1, 'rgba(0,0,0,0.6)');
+    ctx.fillStyle = bottom;
+    ctx.fillRect(0, H - 760, W, 760);
+
+    const label = [s.title, s.artist].filter(Boolean).join(' · ');
+    if (label) {
+      ctx.save();
+      ctx.textAlign = 'left';
+      ctx.font = `700 40px ${FONT}`;
+      const tw = Math.min(W - 200, ctx.measureText('♪  ' + label).width);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      roundRect(ctx, 80, 130, tw + 64, 76, 38);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♪  ' + label, 112, 170, W - 200);
+      ctx.restore();
+    }
+
+    drawCaption(ctx, s.activeLine(t), t, {
+      x: W / 2, y: 1460, maxWidth: W - 160, size: 82, color: '#fff', accent: s.palette.accent,
+      highlight: true, highlightText: s.palette.dark, shadow: true,
+    });
+    drawProgress(ctx, t, s.duration, s.palette.accent, H - 120);
+  }
+
   function draw(ctx, scene, t, spectrum) {
     ctx.save();
-    STYLES[scene.style].draw(ctx, scene, t, spectrum);
+    if (scene.style === 'clips') drawClips(ctx, scene, t, spectrum);
+    else STYLES[scene.style].draw(ctx, scene, t, spectrum);
     ctx.restore();
   }
 

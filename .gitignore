@@ -7,3 +7,5 @@ Thumbs.db
 .vscode/
 .idea/
 .claude/
+# Speech-recognition runtime, downloaded and hash-checked by: npm run vendor
+www/vendor/
