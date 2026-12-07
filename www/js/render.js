@@ -57,13 +57,41 @@
     ctx.closePath();
   }
 
-  /** Expensive layers that don't change per frame are rendered once per scene. */
+  /**
+   * Heavy blur by down- then up-sampling. Unlike ctx.filter this works in every browser
+   * (older Safari has no canvas filters) and never fades to grey at the edges.
+   */
+  function softBlur(img, w, h) {
+    let src = canvas(w, h);
+    drawCover(src.getContext('2d'), img, 0, 0, w, h);
+    // Halve step by step (like mipmaps) so every source pixel is averaged in; a single
+    // 128x downscale would skip most pixels and leave blocky fragments of the cover visible.
+    for (const f of [2, 4, 8, 16, 32, 64, 128]) {
+      const next = canvas(Math.ceil(w / f), Math.ceil(h / f));
+      const n = next.getContext('2d');
+      n.imageSmoothingEnabled = true;
+      n.imageSmoothingQuality = 'high';
+      n.drawImage(src, 0, 0, next.width, next.height);
+      src = next;
+    }
+    // Doubling back up in small steps approximates a Gaussian; one big upscale would look blocky.
+    for (const f of [64, 32, 16, 8, 4, 2, 1]) {
+      const next = canvas(Math.ceil(w / f), Math.ceil(h / f));
+      const n = next.getContext('2d');
+      n.imageSmoothingEnabled = true;
+      n.imageSmoothingQuality = 'high';
+      n.drawImage(src, 0, 0, next.width, next.height);
+      src = next;
+    }
+    return src;
+  }
+
+  /** Expensive layers that don't change per frame are rendered once per cover. */
   function prepare(scene) {
-    const blur = canvas(W, H);
+    const blur = softBlur(scene.cover, W, H);
     const b = blur.getContext('2d');
-    b.filter = 'blur(60px) saturate(1.3) brightness(0.55)';
-    drawCover(b, scene.cover, -120, -120, W + 240, H + 240);
-    b.filter = 'none';
+    b.fillStyle = 'rgba(5, 6, 12, 0.5)';
+    b.fillRect(0, 0, W, H);
 
     const disc = canvas(800, 800);
     const d = disc.getContext('2d');
@@ -129,9 +157,18 @@
     if (!line) return;
     const fadeOut = clamp((line.end - t) / 0.15);
     ctx.save();
-    ctx.font = `${o.weight || 800} ${o.size}px ${FONT}`;
     ctx.textBaseline = 'middle';
     const words = line.words.map((w) => ({ ...w, text: o.upper ? w.text.toUpperCase() : w.text }));
+    // Shrink the font until the longest word fits on one row.
+    let size = o.size;
+    const setFont = () => { ctx.font = `${o.weight || 800} ${size}px ${FONT}`; };
+    setFont();
+    const longest = Math.max(...words.map((w) => ctx.measureText(w.text).width));
+    if (longest > o.maxWidth) {
+      size = Math.max(28, Math.floor((size * o.maxWidth) / longest));
+      setFont();
+    }
+    o = { ...o, size };
     const { rows, space } = wrapWords(ctx, words, o.maxWidth);
     const lh = o.size * 1.18;
     const top = o.y - ((rows.length - 1) * lh) / 2;
@@ -178,10 +215,10 @@
     ctx.fillStyle = o.artistColor || 'rgba(255,255,255,0.75)';
     ctx.font = `600 ${o.artistSize || 38}px ${FONT}`;
     if (o.artistFirst !== false) {
-      ctx.fillText((scene.artist || '').toUpperCase(), x, y);
+      ctx.fillText((scene.artist || '').toUpperCase(), x, y, W - 160);
       ctx.fillStyle = o.titleColor || '#fff';
       ctx.font = `800 ${o.titleSize || 72}px ${FONT}`;
-      ctx.fillText(scene.title || '', x, y + (o.titleSize || 72) + 6);
+      ctx.fillText(scene.title || '', x, y + (o.titleSize || 72) + 6, W - 160);
     }
     ctx.restore();
   }
@@ -200,6 +237,14 @@
   function drawVinyl(ctx, s, t, spec) {
     const { pulse } = beatState(s.beats, t);
     ctx.drawImage(s.layers.blur, 0, 0);
+    // Dark vignette at the top and bottom keeps the title and captions readable on any cover.
+    const v = ctx.createLinearGradient(0, 0, 0, H);
+    v.addColorStop(0, 'rgba(0,0,0,0.55)');
+    v.addColorStop(0.25, 'rgba(0,0,0,0)');
+    v.addColorStop(0.7, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.45)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
 
     drawTitle(ctx, s, W / 2, 230);
 
@@ -294,10 +339,10 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fff';
     ctx.font = `800 64px ${FONT}`;
-    ctx.fillText(s.title || '', 110, H - 230);
+    ctx.fillText(s.title || '', 110, H - 230, W - 220);
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = `600 40px ${FONT}`;
-    ctx.fillText((s.artist || '').toUpperCase(), 110, H - 290);
+    ctx.fillText((s.artist || '').toUpperCase(), 110, H - 290, W - 220);
     ctx.restore();
     drawProgress(ctx, t, s.duration, s.palette.accent, H - 150);
   }
@@ -310,15 +355,13 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Grain-free texture: big soft accent circle that breathes with the beat.
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = s.palette.accent;
-    ctx.filter = 'blur(80px)';
-    ctx.beginPath();
-    ctx.arc(W * 0.8, 380, 300 + 40 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // Soft accent glow that breathes with the beat (a radial gradient: cheap on phones).
+    const r = 520 + 60 * pulse;
+    const glow = ctx.createRadialGradient(W * 0.8, 380, 0, W * 0.8, 380, r);
+    glow.addColorStop(0, s.palette.accent + '55');
+    glow.addColorStop(1, s.palette.accent + '00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
 
     // Cover with shadow, lifting slightly on every beat.
     const size = 780;
@@ -343,10 +386,10 @@
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fff';
     ctx.font = `800 70px ${FONT}`;
-    ctx.fillText(s.title || '', x, 1180);
+    ctx.fillText(s.title || '', x, 1180, size);
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.font = `600 40px ${FONT}`;
-    ctx.fillText(s.artist || '', x, 1240);
+    ctx.fillText(s.artist || '', x, 1240, size);
     ctx.restore();
 
     // Mirrored equalizer.

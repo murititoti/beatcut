@@ -241,12 +241,13 @@
 
   /**
    * Find the most "postable" window: loud, rhythmically busy, and ideally starting right on a drop.
-   * Candidates start on every 4th beat (a bar) so the clip loops musically.
+   * Every beat is a candidate start, so the clip begins exactly where the section changes.
+   * (Counting bars from the first beat would be wrong for songs whose intro is off-beat.)
    */
   function findHook(rms, env, frameRate, beatFrames, clipSeconds) {
     const n = rms.length;
     const len = Math.round(clipSeconds * frameRate);
-    if (n <= len) return { start: 0, end: n / frameRate, score: 0 };
+    if (n <= len) return { start: 0, end: n / frameRate, score: 0, beatIndex: 0 };
 
     const loud = normalize(movingAverage(rms, Math.round(frameRate * 0.5)));
     const busy = movingAverage(env, Math.round(frameRate * 0.5));
@@ -262,21 +263,20 @@
     const pb = prefix(busy);
     const mean = (p, a, b) => (b > a ? (p[b] - p[a]) / (b - a) : 0);
 
-    let candidates = beatFrames.filter((_, i) => i % 4 === 0);
-    if (candidates.length < 4) candidates = beatFrames.length ? beatFrames : [];
+    const candidates = beatFrames.slice();
     if (!candidates.length) for (let f = 0; f + len <= n; f += Math.round(frameRate)) candidates.push(f);
 
-    let best = { frame: 0, score: -Infinity };
-    for (const f of candidates) {
+    let best = { frame: 0, score: -Infinity, index: 0 };
+    for (const [index, f] of candidates.entries()) {
       if (f + len > n) continue;
       const level = mean(pl, f, f + len);
       const density = mean(pb, f, f + len);
       const drop = Math.max(0, mean(pl, f, f + head) - mean(pl, Math.max(0, f - pre), f));
       const score = level + 0.5 * density + 0.6 * drop;
-      if (score > best.score) best = { frame: f, score };
+      if (score > best.score) best = { frame: f, score, index };
     }
-    if (best.score === -Infinity) best = { frame: Math.max(0, n - len), score: 0 };
-    return { start: best.frame / frameRate, end: (best.frame + len) / frameRate, score: best.score };
+    if (best.score === -Infinity) best = { frame: Math.max(0, n - len), score: 0, index: 0 };
+    return { start: best.frame / frameRate, end: (best.frame + len) / frameRate, score: best.score, beatIndex: best.index };
   }
 
   /** Peak-per-bucket loudness overview for drawing the waveform. */
@@ -308,20 +308,27 @@
       confidence: tempo.confidence,
       beats: beatFrames.map(time),
       hook: { start: hook.start + shift, end: hook.end + shift, score: hook.score },
+      // Bars are counted from the hook, which almost always starts on a downbeat.
+      barPhase: beatFrames.length ? hook.beatIndex % 4 : 0,
       overview: overview(rms, buckets),
     };
   }
 
-  /** Nearest bar start (every 4th beat) to a time, used when the user drags the clip window. */
-  function snapToBar(beats, t) {
+  /** Nearest bar start (every 4th beat, from arPhase) to a time, used when the user moves the clip. */
+  function snapToBar(beats, t, barPhase = 0) {
     let best = t;
     let dist = Infinity;
-    for (let i = 0; i < beats.length; i += 4) {
+    for (let i = barPhase; i < beats.length; i += 4) {
       const d = Math.abs(beats[i] - t);
       if (d < dist) { dist = d; best = beats[i]; }
     }
     return best;
   }
 
-  return { mixToMono, downsample, fft, features, onsetEnvelope, estimateTempo, trackBeats, findHook, overview, analyze, snapToBar };
+  /** Bar start times (every 4th beat from barPhase). */
+  function barStarts(beats, barPhase = 0) {
+    return beats.filter((_, i) => i >= barPhase && (i - barPhase) % 4 === 0);
+  }
+
+  return { barStarts, mixToMono, downsample, fft, features, onsetEnvelope, estimateTempo, trackBeats, findHook, overview, analyze, snapToBar };
 });

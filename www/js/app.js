@@ -50,26 +50,44 @@
 
   /* ---------- loading ---------- */
 
+  let loadId = 0;
   async function loadSong(arrayBuffer, name) {
+    if (state.exporting) return status('Wait for the export to finish first.');
     stop();
     status(`Reading ${name}…`);
     $('songName').textContent = name;
     let buffer;
     try {
-      buffer = await audioCtx().decodeAudioData(arrayBuffer);
+      // An OfflineAudioContext can decode before the user has tapped anything (autoplay rules).
+      buffer = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(arrayBuffer);
     } catch {
       status("Couldn't read that file. Try an MP3, WAV or M4A.");
       return;
     }
     status('Finding the tempo, the beats and the best part…');
     const t0 = performance.now();
+    const load = ++loadId;
+    let analysis;
+    try {
+      analysis = await analyzeInWorker(buffer, state.clipSeconds);
+    } catch {
+      status("Couldn't analyze that file.");
+      return;
+    }
+    if (load !== loadId) return; // another song was dropped in meanwhile; it wins
+    if (state.exporting) return status('Wait for the export to finish first.');
+    stop();
     state.audio = buffer;
-    state.analysis = await analyzeInWorker(buffer, state.clipSeconds);
-    state.start = state.analysis.hook.start;
+    state.analysis = analysis;
+    state.start = analysis.hook.start;
     status(`Analyzed ${fmt(buffer.duration)} of audio in ${Math.round(performance.now() - t0)} ms.`);
     $('songName').textContent = name;
     for (const id of ['clipStep', 'detailsStep', 'exportStep', 'playBtn']) $(id).hidden = false;
     $('empty').hidden = true;
+    const firstSong = document.body.classList.contains('no-song');
+    document.body.classList.remove('no-song');
+    // On phones the preview sits above the controls: bring it into view the first time.
+    if (firstSong && matchMedia('(max-width: 860px)').matches) $('preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (!state.userCover) setCover(BeatDemo.generatedCover($('title').value, $('artist').value), false);
     refresh();
   }
@@ -82,6 +100,7 @@
   }
 
   async function loadDemo() {
+    if (state.exporting) return;
     const m = BeatDemo.meta;
     $('title').value = m.title;
     $('artist').value = m.artist;
@@ -207,6 +226,10 @@
     const { start, end } = clipRange();
     $('bpm').textContent = state.analysis.bpm ? `${Math.round(state.analysis.bpm)} BPM` : '–';
     $('range').textContent = `${fmt(start)}–${fmt(end)}`;
+    wave.setAttribute('aria-valuemin', '0');
+    wave.setAttribute('aria-valuemax', String(Math.round(state.analysis.duration)));
+    wave.setAttribute('aria-valuenow', String(Math.round(start)));
+    wave.setAttribute('aria-valuetext', `Clip from ${fmt(start)} to ${fmt(end)}`);
     drawWave();
     drawStill();
     clearTimeout(refreshTimer);
@@ -253,11 +276,43 @@
     }
   }
 
-  wave.addEventListener('click', (e) => {
-    if (!state.analysis || state.exporting) return;
+  /** Move the clip so it is centered on a point of the waveform (mouse, touch or pen). */
+  function moveClipTo(clientX) {
     const r = wave.getBoundingClientRect();
-    const t = ((e.clientX - r.left) / r.width) * state.analysis.duration - state.clipSeconds / 2;
-    state.start = BeatAudio.snapToBar(state.analysis.beats, Math.max(0, t));
+    const t = ((clientX - r.left) / r.width) * state.analysis.duration - state.clipSeconds / 2;
+    const next = BeatAudio.snapToBar(state.analysis.beats, Math.max(0, t), state.analysis.barPhase);
+    if (Math.abs(next - state.start) < 1e-3) return;
+    state.start = next;
+    refresh();
+  }
+
+  let dragging = false;
+  wave.addEventListener('pointerdown', (e) => {
+    if (!state.analysis || state.exporting) return;
+    dragging = true;
+    try { wave.setPointerCapture(e.pointerId); } catch { /* pointer already gone: the drag still works without capture */ }
+    moveClipTo(e.clientX);
+  });
+  wave.addEventListener('pointermove', (e) => { if (dragging) moveClipTo(e.clientX); });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    restartIfPlaying();
+  };
+  wave.addEventListener('pointerup', endDrag);
+  wave.addEventListener('pointercancel', endDrag);
+
+  // Keyboard: arrows move the clip by one bar, Home/End jump to the ends.
+  wave.addEventListener('keydown', (e) => {
+    if (!state.analysis || state.exporting) return;
+    const bars = BeatAudio.barStarts(state.analysis.beats, state.analysis.barPhase);
+    if (!bars.length) return;
+    const i = bars.findIndex((b) => b >= state.start - 1e-3);
+    const cur = i === -1 ? bars.length - 1 : i;
+    const moves = { ArrowRight: cur + 1, ArrowLeft: cur - 1, Home: 0, End: bars.length - 1 };
+    if (!(e.key in moves)) return;
+    e.preventDefault();
+    state.start = bars[Math.max(0, Math.min(bars.length - 1, moves[e.key]))];
     restartIfPlaying();
     refresh();
   });
@@ -265,7 +320,7 @@
   /* ---------- playback ---------- */
 
   function spectrumFrom(analyser, out) {
-    const raw = new Uint8Array(analyser.frequencyBinCount);
+    const raw = (analyser.raw ||= new Uint8Array(analyser.frequencyBinCount));
     analyser.getByteFrequencyData(raw);
     const nyquist = audioCtx().sampleRate / 2;
     for (let i = 0; i < SPECTRUM_BINS; i++) {
@@ -396,7 +451,7 @@
       startClip(dest, (t, spec) => {
         BeatRender.draw(pctx, scene, t, spec);
         bar.style.width = `${(t / scene.duration) * 100}%`;
-        status(`${label}: ${Math.round((t / scene.duration) * 100)}%. Keep this tab open.`);
+        status(`${label}: ${Math.round((t / scene.duration) * 100)}%. Keep this tab in front and the screen on.`);
       }, () => setTimeout(() => rec.stop(), 120));
     });
   }
@@ -406,8 +461,11 @@
     stop();
     await audioCtx().resume();
     state.exporting = true;
-    $('exportBtn').disabled = $('exportAllBtn').disabled = true;
+    hiddenDuringExport = document.hidden;
+    setLocked(true);
     $('progress').hidden = false;
+    // On phones, show the clip being recorded instead of the export buttons.
+    if (matchMedia('(max-width: 860px)').matches) $('preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
     const base = slug(`${$('artist').value} ${$('title').value}`);
     try {
       for (const [i, style] of styles.entries()) {
@@ -415,15 +473,27 @@
         const { blob, ext } = await recordClip(style, label);
         download(blob, `${base}-${style}.${ext}`);
       }
-      status(`Done. ${styles.length > 1 ? `${styles.length} clips` : 'Your clip'} saved to Downloads.`);
+      status(hiddenDuringExport
+        ? 'Saved, but the tab was hidden while recording, so the video may have frozen frames. Export again with the tab in front.'
+        : `Done. ${styles.length > 1 ? `${styles.length} clips` : 'Your clip'} downloaded.`);
     } catch (err) {
       status(err.message || 'Export failed.');
     } finally {
       state.exporting = false;
-      $('exportBtn').disabled = $('exportAllBtn').disabled = false;
+      setLocked(false);
       $('progress').hidden = true;
       refresh();
     }
+  }
+
+  // Browsers pause rendering in background tabs (and when a phone screen locks), which would freeze the video.
+  let hiddenDuringExport = false;
+  document.addEventListener('visibilitychange', () => { if (state.exporting && document.hidden) hiddenDuringExport = true; });
+
+  /** Controls that would change the clip are locked while recording. */
+  function setLocked(locked) {
+    for (const id of ['exportBtn', 'exportAllBtn', 'length', 'demoBtn', 'playBtn', 'audioInput', 'coverInput']) $(id).disabled = locked;
+    document.body.classList.toggle('locked', locked);
   }
 
   function download(blob, name) {
@@ -478,6 +548,7 @@
 
   function init() {
     buildStylePicker();
+    if (matchMedia('(hover: none) and (pointer: coarse)').matches) $('songName').textContent = 'Tap to choose a song';
     const params = new URLSearchParams(location.search);
     if (BeatRender.STYLES[params.get('style')]) {
       state.style = params.get('style');
@@ -492,15 +563,28 @@
     $('exportBtn').addEventListener('click', () => exportStyles([state.style]));
     $('exportAllBtn').addEventListener('click', () => exportStyles(Object.keys(BeatRender.STYLES)));
     $('length').addEventListener('change', async (e) => {
+      if (!state.audio || state.exporting) return;
       state.clipSeconds = Number(e.target.value);
       stop();
-      state.analysis = await analyzeInWorker(state.audio, state.clipSeconds);
-      state.start = state.analysis.hook.start;
+      const audio = state.audio;
+      const analysis = await analyzeInWorker(audio, state.clipSeconds);
+      if (state.audio !== audio) return; // a different song was loaded meanwhile
+      state.analysis = analysis;
+      state.start = analysis.hook.start;
       refresh();
     });
+    let coverTimer = 0;
     for (const id of ['title', 'artist', 'captions']) {
       $(id).addEventListener('input', () => {
-        if (!state.userCover && state.analysis && id !== 'captions') setCover(BeatDemo.generatedCover($('title').value, $('artist').value), false);
+        // The generated cover shows the title; rebuilding it is heavy, so wait until typing pauses.
+        if (!state.userCover && state.analysis && id !== 'captions') {
+          clearTimeout(coverTimer);
+          coverTimer = setTimeout(() => {
+            if (state.userCover || state.exporting) return;
+            setCover(BeatDemo.generatedCover($('title').value, $('artist').value), false);
+            refresh();
+          }, 350);
+        }
         refresh();
       });
     }

@@ -65,6 +65,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .drop input, .file input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .drop:focus-within, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+.intro { list-style: none; margin: 18px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); display: grid; gap: 10px; color: var(--muted); font-size: 14px; }
+.intro li { padding-left: 22px; position: relative; }
+.intro li::before { content: ""; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+.intro strong { color: var(--text); }
+body:not(.no-song) .intro { display: none; }
+
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .step > .link { margin-top: 10px; }
 
@@ -75,7 +81,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .stats select { background: transparent; border: 0; font-size: 18px; font-weight: 700; padding: 0; cursor: pointer; }
 .stats select option { background: var(--panel-2); }
 
-.wave { width: 100%; height: 84px; display: block; border-radius: 10px; background: var(--panel-2); cursor: pointer; }
+.wave { width: 100%; height: 84px; display: block; border-radius: 10px; background: var(--panel-2); cursor: ew-resize; touch-action: none; }
+.wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 .center { text-align: center; }
 
@@ -134,9 +141,32 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .foot { max-width: 1180px; margin: 0 auto; padding: 0 24px 32px; color: var(--muted); font-size: 13px; display: flex; gap: 16px; }
 .foot a { color: inherit; }
 
+/* While a clip is recording, inputs that would change it are locked. */
+.locked .drop, .locked .file, .locked .wave, .locked .styles, .locked #demoBtn { opacity: 0.5; pointer-events: none; }
+.play:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Keyboard hints mean nothing on touch screens. */
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint { display: none; }
+}
+
 @media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; }
-  .stage { position: static; max-width: 360px; margin: 0 auto; width: 100%; order: -1; }
+  /* Until a song is loaded, the empty preview would push the song picker below the fold. */
+  body.no-song .stage { display: none; }
+  .layout { grid-template-columns: 1fr; padding: 12px 16px 32px; }
+  .top { padding: 16px 16px 4px; }
+  .stage { position: static; max-width: 300px; margin: 0 auto; width: 100%; order: -1; }
+  .phone { border-radius: 28px; border-width: 8px; }
+  .step { padding: 16px; }
+  .foot { padding: 0 16px 24px; }
+}
+
+@media (max-width: 420px) {
+  .row { grid-template-columns: 1fr; }
+  .stats strong, .stats select { font-size: 16px; }
+  .styles { gap: 8px; }
+  .style-btn { padding: 6px; font-size: 13px; }
+  .actions .btn { flex: 1 1 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

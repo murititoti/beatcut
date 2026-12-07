@@ -11,7 +11,7 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="no-song">
   <header class="top">
     <div class="brand">
       <img src="icon.svg" alt="" width="34" height="34">
@@ -33,6 +33,11 @@
           <small>MP3, WAV, M4A, OGG or FLAC</small>
         </label>
         <button type="button" id="demoBtn" class="link">or try the demo track</button>
+        <ul class="intro">
+          <li><strong>Finds the hook.</strong> The loudest, busiest bars, ideally right on the drop.</li>
+          <li><strong>Cuts on the beat.</strong> Tempo and every beat detected, captions included.</li>
+          <li><strong>Exports real video.</strong> 1080×1920 MP4 with sound, ready for TikTok, Reels and Shorts.</li>
+        </ul>
       </div>
 
       <div class="step" id="clipStep" hidden>
@@ -48,8 +53,8 @@
             </select>
           </div>
         </div>
-        <canvas id="wave" class="wave" width="960" height="140" aria-label="Song loudness. Click to move the clip."></canvas>
-        <p class="hint">The best part is picked for you. Click the waveform to move it; it snaps to the start of a bar. <button type="button" id="autoBtn" class="link">Back to auto</button></p>
+        <canvas id="wave" class="wave" width="960" height="140" tabindex="0" role="slider" aria-label="Clip position. Drag, or use the arrow keys to move by one bar."></canvas>
+        <p class="hint">The best part is picked for you. Drag on the waveform to move it; it snaps to the start of a bar. <button type="button" id="autoBtn" class="link">Back to auto</button></p>
       </div>
 
       <div class="step" id="detailsStep" hidden>
@@ -89,7 +94,7 @@
       <button type="button" id="playBtn" class="play" aria-label="Play preview" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z"/></svg>
       </button>
-      <p class="hint center">Space to play / pause</p>
+      <p class="hint center kbd-hint">Space to play / pause</p>
     </section>
   </main>
 

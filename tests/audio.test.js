@@ -86,6 +86,19 @@ describe('hook', () => {
     assert.ok(Math.abs(r.hook.end - r.hook.start - 15) < 0.1);
   });
 
+  test('the clip starts exactly on the first loud beat, even after an off-beat intro', () => {
+    // Intro: quiet clicks on the off-beats only. Then loud clicks on the beat from 20.1 s.
+    const bpm = 120;
+    const intro = clickTrack({ bpm, seconds: 20, offset: 0.35, level: () => 0.2 });
+    const chorus = clickTrack({ bpm, seconds: 40, offset: 0.1, level: (t) => (t >= 20 && t < 36 ? 1 : 0) });
+    const mix = new Float32Array(chorus.length);
+    for (let i = 0; i < mix.length; i++) mix[i] = (intro[i] || 0) + chorus[i];
+    const r = A.analyze([mix], SR, { clipSeconds: 10 });
+    assert.ok(Math.abs(r.hook.start - 20.1) < 0.05, `hook starts at ${r.hook.start.toFixed(3)} s, expected 20.1`);
+    // And the bar grid used for dragging is aligned to it.
+    assert.ok(A.barStarts(r.beats, r.barPhase).some((b) => Math.abs(b - r.hook.start) < 1e-9));
+  });
+
   test('a song shorter than the clip returns the whole song', () => {
     const r = A.analyze([clickTrack({ bpm: 120, seconds: 8 })], SR, { clipSeconds: 15 });
     assert.equal(r.hook.start, 0);

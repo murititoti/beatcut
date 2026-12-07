@@ -30,7 +30,7 @@ Every release needs a dozen short vertical videos, and each one is usually cut b
 
 | | |
 |---|---|
-| 🎯 **Finds the hook** | Scores every bar of the song for loudness, rhythmic density and "drop" contrast, and picks the best window. Click the waveform to override it; it snaps to the start of a bar. |
+| 🎯 **Finds the hook** | Scores every beat of the song as a possible start for loudness, rhythmic density and "drop" contrast, and starts the clip right on the drop. Drag the waveform (mouse or touch) or use the arrow keys to move it; it snaps to the start of a bar. |
 | 🥁 **Locks onto the beat** | Detects the tempo and every beat, so zooms, glitches and captions hit exactly on the rhythm. |
 | 💬 **Beat-synced captions** | Type a few lines of lyrics. Lines are spread across the clip's bars and revealed word by word on the beat. |
 | 🎨 **Matches the release** | Pulls a palette from the cover art (median-cut quantization) and themes the whole clip and the app with it. |
@@ -53,7 +53,7 @@ Every release needs a dozen short vertical videos, and each one is usually cut b
                                     • tempo  = autocorrelation × log-Gaussian prior @120 BPM, │
                                                parabolic peak interpolation                   │
                                     • beats  = dynamic-programming beat tracker (Ellis 2007)  │
-                                    • hook   = argmax over bars of loudness + density + drop  │
+                                    • hook   = argmax over beats of loudness + density + drop │
                                                                                               ▼
  cover image ──► median-cut palette ──► scene ──► Canvas 2D renderer (1080×1920, per frame) ◄── live FFT (AnalyserNode)
                                                         │
@@ -61,7 +61,7 @@ Every release needs a dozen short vertical videos, and each one is usually cut b
                                   canvas.captureStream + MediaStreamDestination ──► MediaRecorder ──► .mp4 / .webm
 ```
 
-**Accuracy.** On synthetic click tracks the tests check tempo within ±1.5 BPM from 90 to 150 BPM and beat positions within 30 ms (measured: about 1 ms after calibrating the analysis window's latency). They also check that a loud chorus is found after a quiet verse.
+**Accuracy.** On synthetic click tracks the tests check tempo within ±1.5 BPM from 90 to 150 BPM and beat positions within 30 ms (measured: about 1 ms after calibrating the analysis window's latency). They also check that a loud chorus is found after a quiet verse, and that the clip starts on the first loud beat even after an off-beat intro (on the demo track it lands within 6 ms of the drop).
 
 **No copyrighted demo content.** The demo song is synthesized in the browser with an `OfflineAudioContext` (intro, build, drop, at 124 BPM) and the demo cover is drawn procedurally, so the repo contains no audio or artwork.
 
@@ -78,11 +78,11 @@ Every release needs a dozen short vertical videos, and each one is usually cut b
 ```bash
 git clone https://github.com/murititoti/beatcut.git
 cd beatcut
-npm test     # 20 unit tests, no install needed
+npm test     # 21 unit tests, no install needed
 npm start    # http://localhost:5173/?demo
 ```
 
-Tested in current Chrome and Edge. Export uses MP4 where the browser can record it and falls back to WebM otherwise.
+Tested in current Chrome and Edge on desktop, and in mobile and tablet viewports (touch drag, export). Export uses MP4 where the browser can record it and falls back to WebM otherwise.
 
 ## Project structure
 
