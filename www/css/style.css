@@ -141,8 +141,36 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .foot { max-width: 1180px; margin: 0 auto; padding: 0 24px 32px; color: var(--muted); font-size: 13px; display: flex; gap: 16px; }
 .foot a { color: inherit; }
 
+/* Segmented choice: exactly one option is on. */
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; }
+.seg button { border: 0; background: none; border-radius: 9px; padding: 9px 8px; font-weight: 600; cursor: pointer; color: var(--muted); line-height: 1.25; }
+.seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
+.seg button:disabled { opacity: 0.4; cursor: not-allowed; }
+.seg button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+
+.drop.small { padding: 16px 12px; margin-bottom: 10px; }
+.clip-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.clip-list li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 10px; background: var(--panel-2); border-radius: 10px; padding: 6px 8px; }
+.clip-list img { width: 40px; height: 56px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
+.clip-list strong { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-list small { color: var(--muted); font-size: 12px; }
+.clip-tools { display: flex; gap: 4px; }
+.clip-tools button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font-size: 15px; line-height: 1; }
+.clip-tools button:disabled { opacity: 0.35; cursor: default; }
+label.check { display: flex; align-items: center; gap: 8px; align-self: end; padding-bottom: 10px; }
+label.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--accent); height: 28px; }
+.btn.small { padding: 9px 14px; font-size: 14px; }
+#songSubs .btn, #voiceSubs .btn { margin-bottom: 12px; }
+.busy { cursor: progress; }
+
+/* Video elements feeding the canvas: present in the page (iOS only decodes those) but invisible. */
+.video-pool { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0.01; pointer-events: none; top: 0; left: 0; }
+.video-pool video { width: 1px; height: 1px; }
+
 /* While a clip is recording, inputs that would change it are locked. */
-.locked .drop, .locked .file, .locked .wave, .locked .styles, .locked #demoBtn { opacity: 0.5; pointer-events: none; }
+.locked .drop, .locked .file, .locked .wave, .locked .styles, .locked #demoBtn, .locked .seg, .locked .clip-tools,
+.locked #transcribeSong, .locked #transcribeVoice { opacity: 0.5; pointer-events: none; }
 .play:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Keyboard hints mean nothing on touch screens. */
@@ -167,6 +195,8 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
   .styles { gap: 8px; }
   .style-btn { padding: 6px; font-size: 13px; }
   .actions .btn { flex: 1 1 100%; }
+  .seg button { padding: 9px 4px; font-size: 13px; }
+  label.check { padding-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
