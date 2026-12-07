@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Only the app's own files run. Songs and covers are read locally and never uploaded. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Turn any song into vertical, beat-synced clips for TikTok, Reels and Shorts. Runs entirely in your browser.">
+  <meta name="theme-color" content="#0c0d12">
+  <title>Beatcut · song to vertical clips</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="34" height="34">
+      <div>
+        <strong>Beatcut</strong>
+        <span>Song in. Vertical clips out.</span>
+      </div>
+    </div>
+    <p class="private"><span class="dot"></span>Runs on your device. Nothing is uploaded.</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <div class="step">
+        <h2><span>1</span>Song</h2>
+        <label id="dropZone" class="drop">
+          <input type="file" id="audioInput" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac">
+          <strong id="songName">Drop a song here</strong>
+          <small>MP3, WAV, M4A, OGG or FLAC</small>
+        </label>
+        <button type="button" id="demoBtn" class="link">or try the demo track</button>
+      </div>
+
+      <div class="step" id="clipStep" hidden>
+        <h2><span>2</span>The clip</h2>
+        <div class="stats">
+          <div><small>Tempo</small><strong id="bpm">–</strong></div>
+          <div><small>Clip</small><strong id="range">–</strong></div>
+          <div><small>Length</small>
+            <select id="length" aria-label="Clip length">
+              <option value="10">10 s</option>
+              <option value="15" selected>15 s</option>
+              <option value="30">30 s</option>
+            </select>
+          </div>
+        </div>
+        <canvas id="wave" class="wave" width="960" height="140" aria-label="Song loudness. Click to move the clip."></canvas>
+        <p class="hint">The best part is picked for you. Click the waveform to move it; it snaps to the start of a bar. <button type="button" id="autoBtn" class="link">Back to auto</button></p>
+      </div>
+
+      <div class="step" id="detailsStep" hidden>
+        <h2><span>3</span>Look</h2>
+        <div class="styles" role="radiogroup" aria-label="Visual style" id="styles"></div>
+        <div class="row">
+          <label>Title <input id="title" maxlength="40" autocomplete="off"></label>
+          <label>Artist <input id="artist" maxlength="40" autocomplete="off"></label>
+        </div>
+        <label>Captions <small>one line per phrase, revealed word by word on the beat</small>
+          <textarea id="captions" rows="4" maxlength="480" placeholder="lyrics, a hook line, a call to action…"></textarea>
+        </label>
+        <div class="cover-row">
+          <label class="btn ghost file">Cover art<input type="file" id="coverInput" accept="image/*"></label>
+          <div id="swatches" class="swatches" aria-label="Colors taken from the cover"></div>
+        </div>
+      </div>
+
+      <div class="step" id="exportStep" hidden>
+        <h2><span>4</span>Export</h2>
+        <div class="actions">
+          <button type="button" id="exportBtn" class="btn primary">Export this clip</button>
+          <button type="button" id="exportAllBtn" class="btn ghost">Export all 3 styles</button>
+        </div>
+        <div id="progress" class="progress" hidden><span></span></div>
+        <p id="status" class="hint" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="stage">
+      <div class="phone">
+        <canvas id="preview" width="1080" height="1920" aria-label="Clip preview"></canvas>
+        <div id="empty" class="empty">
+          <p>Add a song to see your clip here.</p>
+        </div>
+      </div>
+      <button type="button" id="playBtn" class="play" aria-label="Play preview" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5v14l11-7z"/></svg>
+      </button>
+      <p class="hint center">Space to play / pause</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <a href="https://github.com/murititoti/beatcut">Source on GitHub</a>
+    <span>MIT license</span>
+  </footer>
+
+  <script src="js/audio.js"></script>
+  <script src="js/captions.js"></script>
+  <script src="js/color.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
